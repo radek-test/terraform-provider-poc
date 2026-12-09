@@ -1,1 +1,1 @@
-terraform import scaffolding_example.example "id-123"
+terraform import poc_example.example "id-123"
