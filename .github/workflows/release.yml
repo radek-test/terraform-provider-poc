@@ -25,12 +25,26 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: true
-      - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+      - name: Import OpenPGP v6 key
         id: import_gpg
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.PASSPHRASE }}
+        shell: bash
+        env:
+          PGP_PRIVATE_KEY: ${{ secrets.PGP_PRIVATE_KEY }}
+        run: |
+          # Ubuntu 24.04 (noble) ships sq 0.34 / gpg-sq 0.8 which lack OpenPGP v6 (RFC 9580) support.
+          # Install sq >= 1.0 and sequoia-chameleon-gnupg >= 0.12 from Debian sid.
+          curl -fsSL https://ftp-master.debian.org/keys/archive-key-12.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/debian-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian sid main" \
+            | sudo tee /etc/apt/sources.list.d/debian-sid.list
+          sudo apt-get update && sudo apt-get install -y sequoia-chameleon-gnupg sq
+
+          printf '%s\n' "$PGP_PRIVATE_KEY" | sq --batch key import
+
+          FINGERPRINT=$(printf '%s\n' "$PGP_PRIVATE_KEY" \
+            | gpg-sq --with-colons \
+            | awk -F: '/^fpr:/ { print $10; exit }')
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -39,3 +53,4 @@ jobs:
           # GitHub sets the GITHUB_TOKEN secret automatically.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
